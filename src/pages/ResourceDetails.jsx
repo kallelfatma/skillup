@@ -6,21 +6,16 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowLeft, CalendarDays, Check, ExternalLink, Heart, UserRound } from 'lucide-react'
 import { getBookDetails, getCategory, getOpenLibraryUrl, toErrorMessage } from '../services/openLibraryApi.js'
-import { useStore } from '../context/StoreContext.jsx'
-import { useToast } from '../context/ToastContext.jsx'
-import useFavorites from '../hooks/useFavorites.js'
 import { Cover } from '../components/ResourceCard.jsx'
 import { ErrorNotice, Loader } from '../components/Feedback.jsx'
 import { ProgressRing } from '../components/Motion.jsx'
 
 const STEPS = [0, 25, 50, 75, 100]
 
-export default function ResourceDetails() {
+// Props reçues de App.jsx : données (library, progress) et actions (onToggleFavorite, onSetProgress, notify)
+export default function ResourceDetails({ library, progress: allProgress, isFavorite, onToggleFavorite, onSetProgress, notify }) {
   const { id } = useParams() // ":id" de l'URL /ressources/:id
   const navigate = useNavigate()
-  const { state, dispatch, getResource } = useStore()
-  const { isFavorite, toggleFavorite } = useFavorites()
-  const toast = useToast()
 
   const [book, setBook] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -29,18 +24,20 @@ export default function ResourceDetails() {
 
   // Recharge les détails à chaque changement d'id dans l'URL
   useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
-    setError(null)
-    getBookDetails(id, controller.signal)
-      .then((data) => setBook(data))
-      .catch((e) => {
-        if (e.name !== 'AbortError') setError(toErrorMessage(e))
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-    return () => controller.abort()
+    async function chargerLivre() {
+      setLoading(true)
+      setError(null)
+      try {
+        const data = await getBookDetails(id)
+        setBook(data)
+      } catch (err) {
+        setError(toErrorMessage(err))
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    chargerLivre()
   }, [id, reloadKey])
 
   const back = (
@@ -68,7 +65,7 @@ export default function ResourceDetails() {
   }
 
   // Ressource « résumée » (celle qu'on stocke en favori), complétée par le cache local
-  const cached = getResource(id)
+  const cached = library[id]
   const resource = {
     id,
     title: book.title,
@@ -78,12 +75,12 @@ export default function ResourceDetails() {
     categoryId: cached?.categoryId ?? null,
   }
   const favorite = isFavorite(id)
-  const progress = state.progress[id] ?? 0
+  const progress = allProgress[id] ?? 0
   const category = getCategory(resource.categoryId)
 
   const setProgress = (value) => {
-    dispatch({ type: 'progress/set', resource, value })
-    if (value === 100) toast('Bravo ! Lecture terminée 🎉')
+    onSetProgress(resource, value)
+    if (value === 100) notify('Bravo ! Lecture terminée 🎉')
   }
 
   return (
@@ -115,7 +112,7 @@ export default function ResourceDetails() {
           </motion.div>
 
           <motion.div className="row details__actions" variants={item}>
-            <button type="button" className={`btn ${favorite ? 'btn--danger' : 'btn--primary'}`} onClick={() => toggleFavorite(resource)} aria-pressed={favorite}>
+            <button type="button" className={`btn ${favorite ? 'btn--danger' : 'btn--primary'}`} onClick={() => onToggleFavorite(resource)} aria-pressed={favorite}>
               <Heart size={16} fill={favorite ? 'currentColor' : 'none'} /> {favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
             </button>
             <a className="btn" href={getOpenLibraryUrl(id)} target="_blank" rel="noreferrer noopener">

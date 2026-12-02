@@ -14,7 +14,7 @@ const MODEL = import.meta.env.VITE_AI_MODEL || (PROVIDER === 'groq' ? 'llama-3.3
 const INSTRUCTIONS =
   "Tu es l'assistant pédagogique de SkillUp. Réponds en français, de façon claire, simple et concise, " +
   'comme à un étudiant en informatique. Donne un petit exemple si c’est utile. Réponds en texte simple, ' +
-  'avec au plus quelques listes à puces.'
+  'sans Markdown (pas d’astérisques ni de #), en paragraphes courts et avec des tirets pour les listes.'
 
 /** Vrai si une clé est configurée dans .env.local. */
 export const isAIConfigured = Boolean(API_KEY && API_KEY !== 'votre_cle_ici')
@@ -32,11 +32,10 @@ function errorMessage(status) {
 }
 
 // Appel à Google Gemini (endpoint REST generateContent).
-async function askGemini(question, signal) {
+async function askGemini(question) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`
   const response = await fetch(url, {
     method: 'POST',
-    signal,
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': API_KEY },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: INSTRUCTIONS }] },
@@ -51,10 +50,9 @@ async function askGemini(question, signal) {
 }
 
 // Appel à Groq (API compatible OpenAI : /chat/completions).
-async function askGroq(question, signal) {
+async function askGroq(question) {
   const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
-    signal,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_KEY}` },
     body: JSON.stringify({
       model: MODEL,
@@ -73,15 +71,14 @@ async function askGroq(question, signal) {
  * Envoie la question au service IA et retourne le texte brut de la réponse.
  * Lève une Error avec un message convivial en cas de problème.
  */
-export async function askAI(question, signal) {
+export async function askAI(question) {
   if (!isAIConfigured) {
     throw new Error('Clé API manquante : ajoutez VITE_AI_API_KEY dans le fichier .env.local, puis relancez « npm run dev ».')
   }
   let answer
   try {
-    answer = PROVIDER === 'groq' ? await askGroq(question, signal) : await askGemini(question, signal)
+    answer = PROVIDER === 'groq' ? await askGroq(question) : await askGemini(question)
   } catch (error) {
-    if (error.name === 'AbortError') throw error
     if (error instanceof TypeError) throw new Error('Impossible de joindre le service IA. Vérifiez votre connexion internet.')
     throw error
   }

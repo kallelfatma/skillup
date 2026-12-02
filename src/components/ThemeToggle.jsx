@@ -3,15 +3,14 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Moon, Sun } from 'lucide-react'
 import { flushSync } from 'react-dom'
-import { useStore } from '../context/StoreContext.jsx'
 
-export default function ThemeToggle({ className = '' }) {
-  const { state, dispatch } = useStore()
-  const next = state.theme === 'dark' ? 'light' : 'dark'
+// theme : 'light' ou 'dark' — onChange(nouveauTheme) : fourni par App.jsx
+export default function ThemeToggle({ theme, onChange, className = '' }) {
+  const next = theme === 'dark' ? 'light' : 'dark'
 
   const toggle = (e) => {
     const apply = () => {
-      flushSync(() => dispatch({ type: 'theme/set', theme: next }))
+      flushSync(() => onChange(next))
       document.documentElement.dataset.theme = next
     }
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -38,14 +37,14 @@ export default function ThemeToggle({ className = '' }) {
     >
       <AnimatePresence mode="wait" initial={false}>
         <motion.span
-          key={state.theme}
+          key={theme}
           initial={{ rotate: -90, scale: 0.4, opacity: 0 }}
           animate={{ rotate: 0, scale: 1, opacity: 1 }}
           exit={{ rotate: 90, scale: 0.4, opacity: 0 }}
           transition={{ duration: 0.3 }}
           style={{ display: 'grid' }}
         >
-          {state.theme === 'dark' ? <Moon size={18} /> : <Sun size={18} />}
+          {theme === 'dark' ? <Moon size={18} /> : <Sun size={18} />}
         </motion.span>
       </AnimatePresence>
     </button>

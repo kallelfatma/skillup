@@ -1,20 +1,17 @@
-// Barre supérieure : titre de page, recherche (palette ⌘K), thème et menu profil.
-import { useEffect, useRef, useState } from 'react'
+// Barre supérieure : titre de la page, thème clair/sombre et menu profil.
+import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Command, RotateCcw, Search, Target, UserRound } from 'lucide-react'
+import { RotateCcw, Target, UserRound } from 'lucide-react'
 import { navFor } from '../data/nav.js'
-import { useStore } from '../context/StoreContext.jsx'
-import { useToast } from '../context/ToastContext.jsx'
 import ThemeToggle from './ThemeToggle.jsx'
 import { LogoMark } from './Logo.jsx'
 import { MONTHS } from '../utils/date.js'
 
-export default function Topbar({ onOpenPalette }) {
+export default function Topbar({ theme, user, onThemeChange, onUserChange, onReset, notify }) {
   const { pathname } = useLocation()
   const page = navFor(pathname)
   const now = new Date()
-  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 
   return (
     <header className="topbar">
@@ -38,19 +35,8 @@ export default function Topbar({ onOpenPalette }) {
         </AnimatePresence>
       </div>
 
-      <button className="topbar__search" onClick={onOpenPalette} aria-label="Ouvrir la recherche rapide">
-        <Search size={16} />
-        <span>Rechercher, naviguer, agir…</span>
-        <kbd className="mono">
-          {isMac ? <Command size={11} /> : 'Ctrl'} K
-        </kbd>
-      </button>
-      <button className="icon-btn topbar__search-icon" onClick={onOpenPalette} aria-label="Ouvrir la recherche rapide">
-        <Search size={18} />
-      </button>
-
-      <ThemeToggle />
-      <ProfileMenu />
+      <ThemeToggle theme={theme} onChange={onThemeChange} />
+      <ProfileMenu user={user} onUserChange={onUserChange} onReset={onReset} notify={notify} />
       <RouteProgress key={pathname} />
     </header>
   )
@@ -68,48 +54,46 @@ function RouteProgress() {
   )
 }
 
-function ProfileMenu() {
-  const { state, dispatch } = useStore()
-  const toast = useToast()
+function ProfileMenu({ user, onUserChange, onReset, notify }) {
   const [open, setOpen] = useState(false)
-  const [name, setName] = useState(state.user.name)
-  const [goal, setGoal] = useState(state.user.weeklyGoal)
+  // Formulaire contrôlé
+  const [name, setName] = useState(user.name)
+  const [goal, setGoal] = useState(user.weeklyGoal)
   const [confirmReset, setConfirmReset] = useState(false)
-  const ref = useRef(null)
 
+  // Ferme le menu avec Échap ou avec un clic en dehors de .profile
   useEffect(() => {
     if (!open) return
-    const close = (e) => {
-      if (!ref.current?.contains(e.target)) setOpen(false)
-    }
-    const esc = (e) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('pointerdown', close)
-    document.addEventListener('keydown', esc)
+    const onKey = (e) => e.key === 'Escape' && setOpen(false)
+    const onClick = (e) => !e.target.closest('.profile') && setOpen(false)
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onClick)
     return () => {
-      document.removeEventListener('pointerdown', close)
-      document.removeEventListener('keydown', esc)
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onClick)
     }
   }, [open])
 
   const openMenu = () => {
-    setName(state.user.name)
-    setGoal(state.user.weeklyGoal)
+    setName(user.name)
+    setGoal(user.weeklyGoal)
     setConfirmReset(false)
-    setOpen((o) => !o)
+    setOpen(!open)
   }
 
   const save = (e) => {
     e.preventDefault()
-    const clean = name.trim() || 'Étudiant·e'
-    dispatch({ type: 'user/update', patch: { name: clean, weeklyGoal: Math.max(30, Math.min(3000, Number(goal) || 300)) } })
-    toast('Profil mis à jour')
+    const cleanName = name.trim() || 'Étudiant·e'
+    const cleanGoal = Math.max(30, Math.min(3000, Number(goal) || 300))
+    onUserChange({ ...user, name: cleanName, weeklyGoal: cleanGoal })
+    notify('Profil mis à jour')
     setOpen(false)
   }
 
   return (
-    <div className="profile" ref={ref}>
+    <div className="profile">
       <button className="profile__btn" onClick={openMenu} aria-expanded={open} aria-label="Ouvrir le profil">
-        <span className="profile__avatar">{state.user.name.charAt(0).toUpperCase()}</span>
+        <span className="profile__avatar">{user.name.charAt(0).toUpperCase()}</span>
       </button>
       <AnimatePresence>
         {open && (
@@ -149,8 +133,8 @@ function ProfileMenu() {
                       type="button"
                       className="btn btn--danger btn--sm"
                       onClick={() => {
-                        dispatch({ type: 'reset' })
-                        toast('Données réinitialisées (démo restaurée)', { tone: 'info' })
+                        onReset()
+                        notify('Données réinitialisées (démo restaurée)', null, 'info')
                         setOpen(false)
                       }}
                     >

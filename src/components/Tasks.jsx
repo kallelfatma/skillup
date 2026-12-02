@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CalendarDays, Pencil, Trash2, X } from 'lucide-react'
 import { relativeDue, todayKey } from '../utils/date.js'
-import { uid } from '../context/StoreContext.jsx'
+import { uid } from '../utils/id.js'
 import Portal from './Portal.jsx'
 
 const PRIORITIES = {
@@ -115,19 +115,36 @@ export function TaskModal({ open, task, defaultDue, onClose, onSave }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
 
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  // Un seul gestionnaire pour tous les champs (chapitre 5) : [name] = propriété calculée
+  const handleChange = (e) => {
+    const { name, value } = e.target
+    setForm({ ...form, [name]: value })
+  }
+
+  // Validation personnalisée : renvoie un objet d'erreurs (objet vide = aucune erreur)
+  const valider = () => {
+    const nouvellesErreurs = {}
+    if (form.title.trim() === '') {
+      nouvellesErreurs.title = 'Le titre est obligatoire.'
+    } else if (form.title.trim().length < 2) {
+      nouvellesErreurs.title = 'Le titre doit contenir au moins 2 caractères.'
+    }
+    if (form.due === '') {
+      nouvellesErreurs.due = "La date d'échéance est obligatoire."
+    }
+    return nouvellesErreurs
+  }
 
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (form.title.trim().length < 2) errs.title = 'Donnez un titre (2 caractères minimum).'
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.due)) errs.due = 'Choisissez une date valide.'
-    setErrors(errs)
-    if (Object.keys(errs).length) return
+    const resultats = valider()
+    setErrors(resultats)
+    if (Object.keys(resultats).length > 0) return
     const clean = { ...form, title: form.title.trim(), subject: form.subject.trim(), notes: form.notes.trim() }
     onSave(task ? clean : { ...clean, id: uid(), done: false, createdAt: new Date().toISOString() })
   }
 
+  // Portal : la modale est affichée directement dans <body>, hors de la page animée
   return (
     <Portal>
     <AnimatePresence>
@@ -162,12 +179,12 @@ export function TaskModal({ open, task, defaultDue, onClose, onSave }) {
             <div className="form-grid">
               <label className="field span-2">
                 <span className="field__label">Titre *</span>
-                <input className="input" value={form.title} onChange={set('title')} placeholder="Ex. Réviser le chapitre 4" autoFocus maxLength={90} aria-invalid={!!errors.title} />
+                <input className="input" name="title" value={form.title} onChange={handleChange} placeholder="Ex. Réviser le chapitre 4" autoFocus maxLength={90} aria-invalid={!!errors.title} />
                 {errors.title && <span className="field__error">{errors.title}</span>}
               </label>
               <label className="field">
                 <span className="field__label">Matière</span>
-                <input className="input" value={form.subject} onChange={set('subject')} placeholder="Ex. Mathématiques" maxLength={40} list="subjects" />
+                <input className="input" name="subject" value={form.subject} onChange={handleChange} placeholder="Ex. Mathématiques" maxLength={40} list="subjects" />
                 <datalist id="subjects">
                   {['Mathématiques', 'Développement web', 'Algorithmique', 'Bases de données', 'Data', 'Anglais', 'Outils'].map((s) => (
                     <option key={s} value={s} />
@@ -176,7 +193,7 @@ export function TaskModal({ open, task, defaultDue, onClose, onSave }) {
               </label>
               <label className="field">
                 <span className="field__label">Échéance *</span>
-                <input className="input" type="date" value={form.due} onChange={set('due')} aria-invalid={!!errors.due} />
+                <input className="input" type="date" name="due" value={form.due} onChange={handleChange} aria-invalid={!!errors.due} />
                 {errors.due && <span className="field__error">{errors.due}</span>}
               </label>
               <fieldset className="field span-2 prio-pick">
@@ -184,7 +201,7 @@ export function TaskModal({ open, task, defaultDue, onClose, onSave }) {
                 <div className="row">
                   {Object.entries(PRIORITIES).map(([k, v]) => (
                     <label key={k} className={`prio-opt prio--${k} ${form.priority === k ? 'is-active' : ''}`}>
-                      <input type="radio" name="priority" value={k} checked={form.priority === k} onChange={set('priority')} className="sr-only" />
+                      <input type="radio" name="priority" value={k} checked={form.priority === k} onChange={handleChange} className="sr-only" />
                       <span className={`prio prio--${k}`}>{v}</span>
                     </label>
                   ))}
@@ -192,7 +209,7 @@ export function TaskModal({ open, task, defaultDue, onClose, onSave }) {
               </fieldset>
               <label className="field span-2">
                 <span className="field__label">Description (facultative)</span>
-                <textarea className="textarea" value={form.notes} onChange={set('notes')} placeholder="Détails, pages, exercices…" maxLength={300} />
+                <textarea className="textarea" name="notes" value={form.notes} onChange={handleChange} placeholder="Détails, pages, exercices…" maxLength={300} />
               </label>
             </div>
 

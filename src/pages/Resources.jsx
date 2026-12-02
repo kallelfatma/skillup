@@ -1,13 +1,10 @@
 // Page 2 — Ressources : catalogue chargé depuis l'API Open Library.
 // Recherche par mot-clé (formulaire contrôlé), filtre par catégorie, tri, statut,
 // états de chargement / erreur / résultat vide.
-import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Heart, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { CATEGORIES, searchBooks, toErrorMessage } from '../services/openLibraryApi.js'
-import { useStore } from '../context/StoreContext.jsx'
-import useFavorites from '../hooks/useFavorites.js'
 import PageHeader from '../components/PageHeader.jsx'
 import ResourceCard from '../components/ResourceCard.jsx'
 import { ErrorNotice, Loader } from '../components/Feedback.jsx'
@@ -20,14 +17,11 @@ const SORTS = {
   title: 'Titre A → Z',
 }
 
-export default function Resources() {
-  const { state } = useStore()
-  const { isFavorite, toggleFavorite } = useFavorites()
-  const [params] = useSearchParams()
-
+// Props reçues de App.jsx : progress (lecture), isFavorite(id), onToggleFavorite(resource)
+export default function Resources({ progress, isFavorite, onToggleFavorite }) {
   // Formulaire contrôlé : "query" suit la saisie, "searchTerm" déclenche l'appel réseau
-  const [query, setQuery] = useState(params.get('q') ?? '')
-  const [searchTerm, setSearchTerm] = useState(params.get('q') ?? '')
+  const [query, setQuery] = useState('')
+  const [searchTerm, setSearchTerm] = useState('')
   const [category, setCategory] = useState('')
   const [sort, setSort] = useState('relevance')
   const [status, setStatus] = useState('')
@@ -48,40 +42,47 @@ export default function Resources() {
 
   // Appel à l'API à chaque changement de mot-clé ou de catégorie
   useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
-    setError(null)
-    searchBooks(searchTerm, category, controller.signal)
-      .then((list) => setBooks(list))
-      .catch((e) => {
-        if (e.name !== 'AbortError') setError(toErrorMessage(e))
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-    // Annule la requête précédente si l'utilisateur change de critère entre-temps
-    return () => controller.abort()
+    // "ignore" passe à true si l'utilisateur change de critère avant la fin de la requête :
+    // on ignore alors l'ancienne réponse pour ne pas écraser la nouvelle.
+    let ignore = false
+
+    async function chargerRessources() {
+      setLoading(true)
+      setError(null)
+      try {
+        const liste = await searchBooks(searchTerm, category)
+        if (!ignore) setBooks(liste)
+      } catch (err) {
+        if (!ignore) setError(toErrorMessage(err))
+      } finally {
+        if (!ignore) setLoading(false)
+      }
+    }
+
+    chargerRessources()
+    return () => {
+      ignore = true
+    }
   }, [searchTerm, category, reloadKey])
 
   // Filtres et tri appliqués côté client sur les résultats reçus
-  const results = useMemo(() => {
-    const filtered = books.filter((r) => {
-      const p = state.progress[r.id] ?? 0
-      if (onlyFav && !isFavorite(r.id)) return false
-      if (status === 'todo' && p > 0) return false
-      if (status === 'doing' && !(p > 0 && p < 100)) return false
-      if (status === 'done' && p < 100) return false
-      return true
-    })
-    const sorters = {
-      relevance: () => 0,
-      recent: (a, b) => (b.year ?? 0) - (a.year ?? 0),
-      oldest: (a, b) => (a.year ?? 9999) - (b.year ?? 9999),
-      editions: (a, b) => (b.editions ?? 0) - (a.editions ?? 0),
-      title: (a, b) => a.title.localeCompare(b.title, 'fr'),
-    }
-    return [...filtered].sort(sorters[sort])
-  }, [books, sort, status, onlyFav, state.progress, isFavorite])
+  const filtered = books.filter((r) => {
+    const p = progress[r.id] ?? 0
+    if (onlyFav && !isFavorite(r.id)) return false
+    if (status === 'todo' && p > 0) return false
+    if (status === 'doing' && !(p > 0 && p < 100)) return false
+    if (status === 'done' && p < 100) return false
+    return true
+  })
+  const sorters = {
+    relevance: () => 0,
+    recent: (a, b) => (b.year ?? 0) - (a.year ?? 0),
+    oldest: (a, b) => (a.year ?? 9999) - (b.year ?? 9999),
+    editions: (a, b) => (b.editions ?? 0) - (a.editions ?? 0),
+    title: (a, b) => a.title.localeCompare(b.title, 'fr'),
+  }
+  // Copie avant le tri ([...filtered]) : on ne modifie jamais le tableau d'origine
+  const results = [...filtered].sort(sorters[sort])
 
   const activeFilters = [status, onlyFav, category, searchTerm].filter(Boolean).length + (sort !== 'relevance' ? 1 : 0)
 
@@ -209,7 +210,7 @@ export default function Resources() {
                 animate={{ opacity: 1, y: 0, transition: { delay: Math.min(i, 8) * 0.04, duration: 0.5, ease: [0.22, 1, 0.36, 1] } }}
                 exit={{ opacity: 0, transition: { duration: 0.15 } }}
               >
-                <ResourceCard resource={r} progress={state.progress[r.id] ?? 0} isFavorite={isFavorite(r.id)} onToggleFavorite={toggleFavorite} />
+                <ResourceCard resource={r} progress={progress[r.id] ?? 0} isFavorite={isFavorite(r.id)} onToggleFavorite={onToggleFavorite} />
               </motion.div>
             ))}
           </AnimatePresence>

@@ -1,40 +1,33 @@
 // Minuteur Focus (Pomodoro) : chaque session terminée est enregistrée
 // et alimente les statistiques de l'accueil et l'objectif hebdomadaire.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Pause, Play, RotateCcw, Square } from 'lucide-react'
-import { useStore } from '../context/StoreContext.jsx'
-import { useToast } from '../context/ToastContext.jsx'
 
 const PRESETS = [15, 25, 50]
 
-export default function FocusTimer({ autoStart = false }) {
-  const { dispatch } = useStore()
-  const toast = useToast()
-  const [minutes, setMinutes] = useState(25)
-  const [left, setLeft] = useState(25 * 60)
+// Props : onLogFocus(minutes) enregistre la session, notify(message) affiche une notification
+export default function FocusTimer({ onLogFocus, notify }) {
+  const [minutes, setMinutes] = useState(25) // durée choisie
+  const [left, setLeft] = useState(25 * 60) // secondes restantes
   const [running, setRunning] = useState(false)
-  const endAt = useRef(null)
 
-  useEffect(() => {
-    if (autoStart) start()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoStart])
-
+  // Comme le chronomètre vu en classe : setInterval enlève 1 seconde chaque seconde
   useEffect(() => {
     if (!running) return
-    const id = setInterval(() => {
-      const s = Math.max(0, Math.round((endAt.current - Date.now()) / 1000))
-      setLeft(s)
-      if (s === 0) {
-        setRunning(false)
-        dispatch({ type: 'focus/log', minutes })
-        toast(`Session de ${minutes} min terminée — bravo !`)
-        setLeft(minutes * 60)
-      }
-    }, 250)
-    return () => clearInterval(id)
-  }, [running, minutes, dispatch, toast])
+    const id = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000)
+    return () => clearInterval(id) // nettoyage : on arrête l'intervalle
+  }, [running])
+
+  // Quand le temps arrive à 0 : on enregistre la session et on remet le minuteur
+  useEffect(() => {
+    if (running && left === 0) {
+      setRunning(false)
+      onLogFocus(minutes)
+      notify(`Session de ${minutes} min terminée — bravo !`)
+      setLeft(minutes * 60)
+    }
+  }, [running, left, minutes, onLogFocus, notify])
 
   // Titre de l'onglet = compte à rebours pendant la session
   useEffect(() => {
@@ -46,10 +39,7 @@ export default function FocusTimer({ autoStart = false }) {
     }
   }, [running, left])
 
-  function start() {
-    endAt.current = Date.now() + left * 1000
-    setRunning(true)
-  }
+  const start = () => setRunning(true)
 
   const pause = () => setRunning(false)
 
@@ -63,10 +53,10 @@ export default function FocusTimer({ autoStart = false }) {
     setRunning(false)
     setLeft(minutes * 60)
     if (elapsed >= 1) {
-      dispatch({ type: 'focus/log', minutes: elapsed })
-      toast(`${elapsed} min de focus enregistrées`)
+      onLogFocus(elapsed)
+      notify(`${elapsed} min de focus enregistrées`)
     } else {
-      toast('Session trop courte pour être comptée (< 1 min)', { tone: 'info' })
+      notify('Session trop courte pour être comptée (< 1 min)', null, 'info')
     }
   }
 

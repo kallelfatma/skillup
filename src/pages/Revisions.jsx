@@ -1,11 +1,8 @@
 // Page 4 — Révisions (route /revisions) : tâches (CRUD), priorités, échéances,
 // checklist interactive, progression et calendrier mensuel.
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronLeft, ChevronRight, ListChecks, Plus, Search, X } from 'lucide-react'
-import { useStore } from '../context/StoreContext.jsx'
-import { useToast } from '../context/ToastContext.jsx'
 import PageHeader from '../components/PageHeader.jsx'
 import { TaskItem, TaskModal } from '../components/Tasks.jsx'
 import { Magnetic, ProgressRing } from '../components/Motion.jsx'
@@ -23,10 +20,10 @@ const FILTERS = [
 
 const PRIORITY_RANK = { high: 0, medium: 1, low: 2 }
 
-export default function Revisions() {
-  const { state, dispatch, stats } = useStore()
-  const toast = useToast()
-  const [params, setParams] = useSearchParams()
+// Props reçues de App.jsx :
+//   tasks, stats : données
+//   onAdd, onUpdate, onToggle, onDelete, onRestore, notify : actions
+export default function Revisions({ tasks: allTasks, stats, onAdd, onUpdate, onToggle, onDelete, onRestore, notify }) {
   const [filter, setFilter] = useState('all')
   const [priority, setPriority] = useState('')
   const [query, setQuery] = useState('')
@@ -34,72 +31,63 @@ export default function Revisions() {
   const [modal, setModal] = useState({ open: false, task: null })
   const today = todayKey()
 
-  // ?new=1 (depuis la palette ou l'accueil) ouvre directement la modale
-  useEffect(() => {
-    if (params.get('new')) {
-      setModal({ open: true, task: null })
-      setParams({}, { replace: true })
-    }
-  }, [params, setParams])
+  const closeModal = () => setModal({ open: false, task: null })
 
-  const closeModal = useCallback(() => setModal({ open: false, task: null }), [])
+  // Nombre de tâches pour chaque filtre (affiché dans les boutons)
+  const openTasks = allTasks.filter((t) => !t.done)
+  const counts = {
+    all: allTasks.length,
+    open: openTasks.length,
+    today: openTasks.filter((t) => t.due === today).length,
+    upcoming: openTasks.filter((t) => t.due > today).length,
+    overdue: openTasks.filter((t) => t.due < today).length,
+    done: allTasks.length - openTasks.length,
+  }
 
-  const counts = useMemo(() => {
-    const open = state.tasks.filter((t) => !t.done)
-    return {
-      all: state.tasks.length,
-      open: open.length,
-      today: open.filter((t) => t.due === today).length,
-      upcoming: open.filter((t) => t.due > today).length,
-      overdue: open.filter((t) => t.due < today).length,
-      done: state.tasks.length - open.length,
-    }
-  }, [state.tasks, today])
-
-  const tasks = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return state.tasks
-      .filter((t) => {
-        if (selectedDay && t.due !== selectedDay) return false
-        if (filter === 'open' && t.done) return false
-        if (filter === 'today' && (t.done || t.due !== today)) return false
-        if (filter === 'upcoming' && (t.done || t.due <= today)) return false
-        if (filter === 'overdue' && (t.done || t.due >= today)) return false
-        if (filter === 'done' && !t.done) return false
-        if (priority && t.priority !== priority) return false
-        if (q && !`${t.title} ${t.subject} ${t.notes}`.toLowerCase().includes(q)) return false
-        return true
-      })
-      .sort((a, b) => Number(a.done) - Number(b.done) || a.due.localeCompare(b.due) || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority])
-  }, [state.tasks, filter, priority, query, selectedDay, today])
+  // Tâches affichées : filtrées puis triées (filter renvoie déjà un nouveau tableau)
+  const q = query.trim().toLowerCase()
+  const tasks = allTasks
+    .filter((t) => {
+      if (selectedDay && t.due !== selectedDay) return false
+      if (filter === 'open' && t.done) return false
+      if (filter === 'today' && (t.done || t.due !== today)) return false
+      if (filter === 'upcoming' && (t.done || t.due <= today)) return false
+      if (filter === 'overdue' && (t.done || t.due >= today)) return false
+      if (filter === 'done' && !t.done) return false
+      if (priority && t.priority !== priority) return false
+      if (q && !`${t.title} ${t.subject} ${t.notes}`.toLowerCase().includes(q)) return false
+      return true
+    })
+    .sort((a, b) => Number(a.done) - Number(b.done) || a.due.localeCompare(b.due) || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority])
 
   const save = (task) => {
     if (modal.task) {
-      dispatch({ type: 'task/update', id: task.id, patch: task })
-      toast('Tâche modifiée')
+      onUpdate(task)
+      notify('Tâche modifiée')
     } else {
-      dispatch({ type: 'task/add', task })
-      toast('Tâche ajoutée au planning')
+      onAdd(task)
+      notify('Tâche ajoutée au planning')
     }
     closeModal()
   }
 
   const remove = (task) => {
-    dispatch({ type: 'task/delete', id: task.id })
-    toast(`« ${task.title} » supprimée`, { action: { label: 'Annuler', onClick: () => dispatch({ type: 'task/restore', task }) } })
+    onDelete(task.id)
+    notify(`« ${task.title} » supprimée`, { label: 'Annuler', onClick: () => onRestore(task) })
   }
 
   const toggle = (id) => {
-    const t = state.tasks.find((x) => x.id === id)
-    dispatch({ type: 'task/toggle', id })
-    if (t && !t.done && stats.tasksOpen === 1) toast('Toutes vos tâches sont terminées 🎉')
+    const t = allTasks.find((x) => x.id === id)
+    onToggle(id)
+    if (t && !t.done && stats.tasksOpen === 1) notify('Toutes vos tâches sont terminées 🎉')
   }
 
   const clearDone = () => {
-    const done = state.tasks.filter((t) => t.done)
-    done.forEach((t) => dispatch({ type: 'task/delete', id: t.id }))
-    toast(`${done.length} tâche(s) terminée(s) archivée(s)`, {
-      action: { label: 'Annuler', onClick: () => done.forEach((t) => dispatch({ type: 'task/restore', task: t })) },
+    const done = allTasks.filter((t) => t.done)
+    done.forEach((t) => onDelete(t.id))
+    notify(`${done.length} tâche(s) terminée(s) archivée(s)`, {
+      label: 'Annuler',
+      onClick: () => done.forEach((t) => onRestore(t)),
     })
   }
 
@@ -120,7 +108,7 @@ export default function Revisions() {
 
       <div className="planner">
         <aside className="planner__side">
-          <Calendar tasks={state.tasks} selected={selectedDay} onSelect={setSelectedDay} />
+          <Calendar tasks={allTasks} selected={selectedDay} onSelect={setSelectedDay} />
 
           <section className="glass panel planner__progress">
             <ProgressRing value={stats.taskRate} size={118} stroke={10} label="terminé" />
@@ -195,7 +183,7 @@ export default function Revisions() {
                 <ListChecks size={28} />
               </div>
               <h3>Rien à afficher</h3>
-              <p>{state.tasks.length ? 'Aucune tâche ne correspond à ces filtres.' : 'Ajoutez votre première tâche pour commencer à planifier.'}</p>
+              <p>{allTasks.length ? 'Aucune tâche ne correspond à ces filtres.' : 'Ajoutez votre première tâche pour commencer à planifier.'}</p>
               <button className="btn btn--primary" onClick={() => setModal({ open: true, task: null })}>
                 <Plus size={16} /> Nouvelle tâche
               </button>
@@ -224,10 +212,8 @@ function Calendar({ tasks, selected, onSelect }) {
   const days = monthGrid(view.y, view.m)
   const today = todayKey()
 
-  const byDay = useMemo(() => {
-    // Regroupe les tâches par date, sans muter de tableau existant
-    return tasks.reduce((map, t) => ({ ...map, [t.due]: [...(map[t.due] ?? []), t] }), {})
-  }, [tasks])
+  // Regroupe les tâches par date, sans muter de tableau existant
+  const byDay = tasks.reduce((map, t) => ({ ...map, [t.due]: [...(map[t.due] ?? []), t] }), {})
 
   const shift = (n) => {
     setDir(n)

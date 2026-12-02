@@ -14,19 +14,13 @@ import './styles/components.css'
 import './styles/layout.css'
 import './styles/pages.css'
 
-import { StoreProvider } from './context/StoreContext.jsx'
-import { ToastProvider } from './context/ToastContext.jsx'
 import App from './App.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
       <MotionConfig reducedMotion="user">
-        <StoreProvider>
-          <ToastProvider>
-            <App />
-          </ToastProvider>
-        </StoreProvider>
+        <App />
       </MotionConfig>
     </BrowserRouter>
   </StrictMode>,

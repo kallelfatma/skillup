@@ -15,7 +15,9 @@ export default function BootLoader({ onDone }) {
       onComplete: () => setTimeout(onDone, 180),
     })
     return () => controls.stop()
-  }, [onDone])
+    // Tableau vide : l'animation ne démarre qu'une seule fois, à l'affichage de l'écran
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   return (
     <motion.div

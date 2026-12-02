@@ -2,117 +2,84 @@
 // • La question est envoyée à un vrai service d'IA (Gemini ou Groq) via services/aiService.js.
 //   La clé est lue depuis .env.local (import.meta.env.VITE_AI_API_KEY), jamais écrite dans le code.
 // • Pendant l'appel : indicateur « L'assistant réfléchit… » et bouton désactivé.
-// • En cas d'erreur : message convivial + possibilité de répondre avec le mode hors ligne.
-// • Les commandes de l'application (« ajoute une tâche… ») sont traitées localement.
-import { Fragment, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+// • En cas d'erreur : message convivial + bouton « Réessayer ».
+// • La réponse (texte brut) s'affiche dans un encadré, avec un effet machine à écrire.
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { AlertTriangle, ArrowUp, Copy, Info, KeyRound, RotateCcw, Sparkles, Square, WifiOff } from 'lucide-react'
-import { useStore, uid } from '../context/StoreContext.jsx'
-import { useToast } from '../context/ToastContext.jsx'
+import { AlertTriangle, ArrowUp, Copy, Info, KeyRound, RotateCcw, Sparkles, Square } from 'lucide-react'
 import HoloOrb from '../components/HoloOrb.jsx'
 import { SplitWords } from '../components/PageHeader.jsx'
 import { EASE } from '../components/Motion.jsx'
 import { AI_PROVIDER_LABEL, askAI, isAIConfigured } from '../services/aiService.js'
-import { SUGGESTIONS, respond } from '../services/offlineAssistant.js'
 
-const SOURCE_LABEL = { ai: AI_PROVIDER_LABEL, offline: 'Mode hors ligne', app: 'SkillUp' }
+// Exemples de questions proposées à l'étudiant
+const SUGGESTIONS = [
+  'Quelle est la différence entre props et state en React ?',
+  'Quel est le rôle des dépendances dans useEffect ?',
+  "C'est quoi la complexité O(n log n) ?",
+  'Explique-moi la technique Pomodoro',
+  'Comment fonctionne une jointure SQL ?',
+  'Comment mémoriser plus efficacement ?',
+]
 
-export default function Assistant() {
-  const ctx = useStore()
-  const { state, dispatch } = ctx
-  const toast = useToast()
+// Props reçues de App.jsx : user, chat (messages sauvegardés), onAddMessage, onClearChat, notify
+export default function Assistant({ user, chat, onAddMessage, onClearChat, notify }) {
   const [question, setQuestion] = useState('') // champ contrôlé
   const [phase, setPhase] = useState('idle') // idle | thinking | typing
-  const [typing, setTyping] = useState(null) // réponse en cours d'affichage
-  const [follow, setFollow] = useState(SUGGESTIONS.slice(0, 4))
-  const threadRef = useRef(null)
-  const inputRef = useRef(null)
-  const timerRef = useRef(null)
-  const stopRef = useRef(false)
-  const abortRef = useRef(null)
+  const [typing, setTyping] = useState(null) // { full, shown } : réponse en cours d'affichage
 
-  const messages = state.chat
   const busy = phase !== 'idle'
 
   // Défilement automatique vers le dernier message
   useEffect(() => {
-    const el = threadRef.current
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }, [messages.length, typing?.shown, phase])
+    const thread = document.getElementById('chat-thread')
+    if (thread) thread.scrollTo({ top: thread.scrollHeight, behavior: 'smooth' })
+  }, [chat.length, typing, phase])
 
-  // Nettoyage en quittant la page : on annule la requête et l'animation en cours
-  useEffect(
-    () => () => {
-      abortRef.current?.abort()
-      clearTimeout(timerRef.current)
-    },
-    [],
-  )
-
-  const addMessage = (message) => dispatch({ type: 'chat/add', message: { id: uid(), at: new Date().toISOString(), ...message } })
-
-  /** Affiche la réponse avec un effet machine à écrire, puis l'enregistre. */
-  const typeOut = (text, nextFollow, source) => {
-    const msg = { full: text, shown: 0 }
-    stopRef.current = false
-    setPhase('typing')
-    const step = () => {
-      const done = stopRef.current || msg.shown >= msg.full.length
-      if (done) {
-        addMessage({ role: 'bot', text: msg.full, source })
-        setTyping(null)
-        setPhase('idle')
-        setFollow(nextFollow?.length ? nextFollow : SUGGESTIONS.slice(0, 4))
-        inputRef.current?.focus()
-        return
-      }
-      msg.shown = Math.min(msg.full.length, msg.shown + 4 + Math.floor(Math.random() * 5))
-      setTyping({ ...msg })
-      timerRef.current = setTimeout(step, 16)
+  // Effet machine à écrire : toutes les 16 ms on affiche quelques caractères de plus
+  useEffect(() => {
+    if (!typing) return
+    if (typing.shown >= typing.full.length) {
+      // Réponse entièrement affichée : on l'enregistre dans l'historique
+      onAddMessage({ role: 'bot', text: typing.full })
+      setTyping(null)
+      setPhase('idle')
+      return
     }
-    step()
-  }
-
-  /** Réponse du moteur local (hors ligne) — utilisé en secours ou pour les commandes. */
-  const answerOffline = (text) => {
-    const reply = respond(text, ctx)
-    if (reply.action?.type === 'addTask') {
-      dispatch({ type: 'task/add', task: { id: uid(), done: false, notes: '', createdAt: new Date().toISOString(), ...reply.action.task } })
-    }
-    setPhase('thinking')
-    timerRef.current = setTimeout(() => typeOut(reply.text, reply.follow, reply.action ? 'app' : 'offline'), 600)
-  }
+    const id = setTimeout(() => setTyping({ ...typing, shown: typing.shown + 6 }), 16)
+    return () => clearTimeout(id)
+  }, [typing, onAddMessage])
 
   const send = async (raw) => {
     const text = raw.trim()
     if (!text || busy) return
     setQuestion('')
-    addMessage({ role: 'user', text })
-
-    // 1. Commandes de l'application (ajouter une tâche…) : traitées localement
-    const local = respond(text, ctx)
-    if (local.action) return answerOffline(text)
-
-    // 2. Question de cours : appel au service d'IA
+    onAddMessage({ role: 'user', text })
     setPhase('thinking')
-    const controller = new AbortController()
-    abortRef.current = controller
     try {
-      const answer = await askAI(text, controller.signal)
-      typeOut(answer, SUGGESTIONS.slice(0, 4), 'ai')
+      const answer = await askAI(text)
+      setPhase('typing')
+      setTyping({ full: answer, shown: 0 })
     } catch (error) {
-      if (error.name === 'AbortError') return
-      addMessage({ role: 'error', text: error.message, question: text })
+      onAddMessage({ role: 'error', text: error.message, question: text })
       setPhase('idle')
     }
   }
 
+  // « Arrêter » : affiche directement toute la réponse
+  const stopTyping = () => setTyping({ ...typing, shown: typing.full.length })
+
   const clear = () => {
     if (busy) return
-    dispatch({ type: 'chat/clear' })
-    setFollow(SUGGESTIONS.slice(0, 4))
-    toast('Conversation effacée')
+    onClearChat()
+    notify('Conversation effacée')
+  }
+
+  const copy = (text) => {
+    navigator.clipboard
+      ?.writeText(text)
+      .then(() => notify('Réponse copiée'))
+      .catch(() => notify('Copie impossible dans ce navigateur', null, 'info'))
   }
 
   return (
@@ -142,7 +109,7 @@ export default function Assistant() {
           <div className="assistant__notice">
             <KeyRound size={16} />
             <p>
-              <strong>Clé API manquante.</strong> Ajoutez <code>VITE_AI_API_KEY</code> dans <code>.env.local</code> puis relancez <code>npm run dev</code>. En attendant, le mode hors ligne peut répondre aux questions courantes.
+              <strong>Clé API manquante.</strong> Ajoutez <code>VITE_AI_API_KEY</code> dans <code>.env.local</code> puis relancez <code>npm run dev</code>.
             </p>
           </div>
         )}
@@ -157,24 +124,24 @@ export default function Assistant() {
             <div>
               <strong>Nova</strong>
               <span className="mono muted">
-                {messages.length} message{messages.length > 1 ? 's' : ''}
+                {chat.length} message{chat.length > 1 ? 's' : ''}
               </span>
             </div>
           </div>
-          <button type="button" className="btn btn--sm btn--ghost" onClick={clear} disabled={!messages.length || busy}>
+          <button type="button" className="btn btn--sm btn--ghost" onClick={clear} disabled={!chat.length || busy}>
             <RotateCcw size={14} /> Nouvelle conversation
           </button>
         </header>
 
-        <div className="chat__thread" ref={threadRef} aria-live="polite">
-          {messages.length === 0 && !busy && (
+        <div className="chat__thread" id="chat-thread" aria-live="polite">
+          {chat.length === 0 && !busy && (
             <motion.div className="chat__welcome" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE }}>
               <h2 className="display">
-                Bonjour {state.user.name}, <span className="serif gradient-text">quelle notion voulez-vous comprendre ?</span>
+                Bonjour {user.name}, <span className="serif gradient-text">quelle notion voulez-vous comprendre ?</span>
               </h2>
               <p className="muted">Choisissez une suggestion ou posez votre question.</p>
               <div className="chat__grid">
-                {SUGGESTIONS.slice(0, 6).map((s, i) => (
+                {SUGGESTIONS.map((s, i) => (
                   <motion.button
                     key={s}
                     type="button"
@@ -193,11 +160,11 @@ export default function Assistant() {
           )}
 
           <AnimatePresence initial={false}>
-            {messages.map((m) =>
+            {chat.map((m) =>
               m.role === 'error' ? (
-                <ErrorBubble key={m.id} message={m.text} disabled={busy} onOffline={() => answerOffline(m.question ?? '')} />
+                <ErrorBubble key={m.id} message={m.text} disabled={busy} onRetry={() => send(m.question ?? '')} />
               ) : (
-                <Bubble key={m.id} role={m.role} text={m.text} source={m.source} onCopy={() => copy(m.text, toast)} />
+                <Bubble key={m.id} role={m.role} text={m.text} onCopy={() => copy(m.text)} />
               ),
             )}
           </AnimatePresence>
@@ -222,9 +189,9 @@ export default function Assistant() {
 
         <footer className="chat__foot">
           <AnimatePresence mode="popLayout">
-            {!busy && messages.length > 0 && (
+            {!busy && chat.length > 0 && (
               <motion.div className="chat__follow" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                {follow.map((s) => (
+                {SUGGESTIONS.slice(0, 4).map((s) => (
                   <button key={s} type="button" className="chip" onClick={() => send(s)}>
                     {s}
                   </button>
@@ -240,7 +207,6 @@ export default function Assistant() {
             }}
           >
             <textarea
-              ref={inputRef}
               className="composer__input"
               value={question}
               rows={1}
@@ -256,7 +222,7 @@ export default function Assistant() {
               aria-label="Votre question"
             />
             {phase === 'typing' ? (
-              <button type="button" className="composer__send" onClick={() => (stopRef.current = true)}>
+              <button type="button" className="composer__send" onClick={stopTyping}>
                 <Square size={14} /> Arrêter
               </button>
             ) : (
@@ -272,15 +238,7 @@ export default function Assistant() {
   )
 }
 
-function copy(text, toast) {
-  const plain = text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[(.+?)\]\((.+?)\)/g, '$1')
-  navigator.clipboard
-    ?.writeText(plain)
-    .then(() => toast('Réponse copiée'))
-    .catch(() => toast('Copie impossible dans ce navigateur', { tone: 'info' }))
-}
-
-function ErrorBubble({ message, disabled, onOffline }) {
+function ErrorBubble({ message, disabled, onRetry }) {
   return (
     <motion.div className="bubble bubble--error" role="alert" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
       <span className="bubble__avatar bubble__avatar--error">
@@ -289,15 +247,16 @@ function ErrorBubble({ message, disabled, onOffline }) {
       <div className="bubble__body">
         <strong>Le service IA n'a pas pu répondre.</strong>
         <p>{message}</p>
-        <button type="button" className="btn btn--sm" onClick={onOffline} disabled={disabled}>
-          <WifiOff size={14} /> Répondre en mode hors ligne
+        <button type="button" className="btn btn--sm" onClick={onRetry} disabled={disabled}>
+          <RotateCcw size={14} /> Réessayer
         </button>
       </div>
     </motion.div>
   )
 }
 
-function Bubble({ role, text, source, streaming = false, onCopy }) {
+// Une bulle de message : le texte brut est affiché tel quel (retours à la ligne conservés)
+function Bubble({ role, text, streaming = false, onCopy }) {
   return (
     <motion.div
       layout="position"
@@ -313,8 +272,8 @@ function Bubble({ role, text, source, streaming = false, onCopy }) {
         </span>
       )}
       <div className="bubble__body">
-        {role === 'bot' && source && <span className="bubble__source">{SOURCE_LABEL[source]}</span>}
-        <RichText text={text} />
+        {role === 'bot' && <span className="bubble__source">{AI_PROVIDER_LABEL}</span>}
+        <p className="bubble__text">{text}</p>
         {streaming && <span className="caret" />}
         {role === 'bot' && !streaming && onCopy && (
           <button type="button" className="bubble__copy" onClick={onCopy} aria-label="Copier la réponse" title="Copier">
@@ -324,67 +283,4 @@ function Bubble({ role, text, source, streaming = false, onCopy }) {
       </div>
     </motion.div>
   )
-}
-
-/**
- * Affichage du texte brut renvoyé par le modèle, rendu lisible :
- * paragraphes, listes (« - » ou « * »), titres « # », **gras**, `code`, blocs ``` et [liens](/route).
- */
-function RichText({ text }) {
-  const blocks = text.split(/\n{2,}/)
-  return blocks.map((block, i) => {
-    if (block.startsWith('```')) {
-      return (
-        <pre key={i} className="bubble__pre">
-          <code>{block.replace(/^```\w*\n?/, '').replace(/```$/, '')}</code>
-        </pre>
-      )
-    }
-    const lines = block.split('\n')
-    const isItem = (l) => /^\s*[-*]\s+/.test(l)
-    if (lines.every(isItem)) {
-      return (
-        <ul key={i}>
-          {lines.map((l, j) => (
-            <li key={j}>{inline(l.replace(/^\s*[-*]\s+/, ''))}</li>
-          ))}
-        </ul>
-      )
-    }
-    return (
-      <p key={i}>
-        {lines.map((l, j) => (
-          <Fragment key={j}>
-            {j > 0 && <br />}
-            {/^#{1,6}\s/.test(l) ? <strong>{inline(l.replace(/^#{1,6}\s/, ''))}</strong> : isItem(l) ? <>• {inline(l.replace(/^\s*[-*]\s+/, ''))}</> : inline(l)}
-          </Fragment>
-        ))}
-      </p>
-    )
-  })
-}
-
-// Découpe une ligne en morceaux (texte, gras, code, lien) avec une expression régulière
-function inline(str) {
-  const re = /(\*\*(.+?)\*\*|`(.+?)`|\[(.+?)\]\((.+?)\))/g
-  const matches = [...str.matchAll(re)]
-  const pieces = matches.flatMap((m, k) => {
-    const before = str.slice(k === 0 ? 0 : matches[k - 1].index + matches[k - 1][0].length, m.index)
-    const node = m[2] ? (
-      <strong key={k}>{m[2]}</strong>
-    ) : m[3] ? (
-      <code key={k}>{m[3]}</code>
-    ) : m[5].startsWith('/') ? (
-      <Link key={k} to={m[5]} className="bubble__link">
-        {m[4]}
-      </Link>
-    ) : (
-      <a key={k} href={m[5]} target="_blank" rel="noreferrer noopener" className="bubble__link">
-        {m[4]}
-      </a>
-    )
-    return [before, node]
-  })
-  const last = matches.at(-1)
-  return [...pieces, last ? str.slice(last.index + last[0].length) : str]
 }

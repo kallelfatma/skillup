@@ -1,12 +1,10 @@
 // Page 1 — Accueil : hero personnalisé + orbe 3D, statistiques animées,
 // minuteur focus, progression hebdo, recommandations et activité récente.
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { motion, useInView } from 'framer-motion'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import { ArrowRight, ArrowUpRight, BookCheck, CalendarClock, CheckCircle2, Flame, Heart, ListChecks, Sparkles, Timer, TrendingUp } from 'lucide-react'
 import { getCategory, searchBooks, toErrorMessage } from '../services/openLibraryApi.js'
-import { useStore } from '../context/StoreContext.jsx'
-import useFavorites from '../hooks/useFavorites.js'
 import HoloOrb from '../components/HoloOrb.jsx'
 import FocusTimer from '../components/FocusTimer.jsx'
 import ResourceCard from '../components/ResourceCard.jsx'
@@ -18,30 +16,25 @@ import { greeting, timeAgo, todayKey } from '../utils/date.js'
 
 const ACTIVITY_ICON = { task: CheckCircle2, favorite: Heart, progress: TrendingUp, focus: Timer }
 
-export default function Home() {
-  const { state, stats, dispatch, getResource } = useStore()
-  const { isFavorite, toggleFavorite } = useFavorites()
+// Props reçues de App.jsx : les données (user, tasks, favorites…, stats)
+// et les actions (onToggleFavorite, onToggleTask, onLogFocus, notify).
+export default function Home({ user, tasks, favorites, library, progress, activity, stats, isFavorite, onToggleFavorite, onToggleTask, onLogFocus, notify }) {
   const navigate = useNavigate()
   const open = (id) => navigate(`/ressources/${id}`)
-  const [params] = useSearchParams()
-  const autoFocus = params.get('focus') === '1'
   const today = todayKey()
 
   // Ressource à reprendre : celle en cours la plus avancée
-  const resume = useMemo(() => {
-    const entries = Object.entries(state.progress).filter(([id, v]) => v > 0 && v < 100 && getResource(id))
-    entries.sort((a, b) => b[1] - a[1])
-    return entries[0] ? { r: getResource(entries[0][0]), v: entries[0][1] } : null
-  }, [state.progress, getResource])
+  const inProgress = Object.entries(progress)
+    .filter(([id, v]) => v > 0 && v < 100 && library[id])
+    .sort((a, b) => b[1] - a[1])
+  const resume = inProgress[0] ? { r: library[inProgress[0][0]], v: inProgress[0][1] } : null
 
   // Catégorie préférée : celle qui revient le plus dans les favoris
-  const favoriteCategory = useMemo(() => {
-    const counts = state.favorites.reduce((acc, f) => {
-      const c = getResource(f.id)?.categoryId
-      return c ? { ...acc, [c]: (acc[c] ?? 0) + 1 } : acc
-    }, {})
-    return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'programming'
-  }, [state.favorites, getResource])
+  const categoryCounts = favorites.reduce((acc, f) => {
+    const c = library[f.id]?.categoryId
+    return c ? { ...acc, [c]: (acc[c] ?? 0) + 1 } : acc
+  }, {})
+  const favoriteCategory = Object.entries(categoryCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'programming'
 
   // Recommandations chargées depuis Open Library (hors livres déjà commencés)
   const [recommended, setRecommended] = useState([])
@@ -50,31 +43,31 @@ export default function Home() {
   const [recoReload, setRecoReload] = useState(0)
 
   useEffect(() => {
-    const controller = new AbortController()
-    setRecoLoading(true)
-    setRecoError(null)
-    searchBooks('', favoriteCategory, controller.signal)
-      .then((list) => setRecommended(list.filter((r) => r.coverId && !(r.id in state.progress)).slice(0, 3)))
-      .catch((e) => {
-        if (e.name !== 'AbortError') setRecoError(toErrorMessage(e))
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setRecoLoading(false)
-      })
-    return () => controller.abort()
-    // state.progress volontairement absent : on ne recharge pas à chaque changement de progression
+    async function chargerRecommandations() {
+      setRecoLoading(true)
+      setRecoError(null)
+      try {
+        const liste = await searchBooks('', favoriteCategory)
+        setRecommended(liste.filter((r) => r.coverId && !(r.id in progress)).slice(0, 3))
+      } catch (err) {
+        setRecoError(toErrorMessage(err))
+      } finally {
+        setRecoLoading(false)
+      }
+    }
+
+    chargerRecommandations()
+    // progress volontairement absent : on ne recharge pas à chaque changement de progression
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [favoriteCategory, recoReload])
 
-  const upcoming = state.tasks
+  // filter crée un nouveau tableau : on peut le trier sans toucher à "tasks"
+  const upcoming = tasks
     .filter((t) => !t.done)
     .sort((a, b) => a.due.localeCompare(b.due))
     .slice(0, 4)
 
   const maxDay = Math.max(60, ...stats.week.map((d) => d.minutes))
-  // Les barres démarrent à scaleY(0) : on observe le conteneur (une barre de hauteur nulle n'est jamais « visible »)
-  const weekRef = useRef(null)
-  const weekInView = useInView(weekRef, { once: true, margin: '-40px' })
 
   const summary =
     stats.overdue > 0
@@ -95,7 +88,7 @@ export default function Home() {
             <SplitWords text={`${greeting()},`} />
             <br />
             <motion.span className="serif gradient-text hero__name" initial={{ opacity: 0, y: 40, filter: 'blur(12px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ delay: 0.3, duration: 1, ease: EASE }}>
-              {state.user.name}.
+              {user.name}.
             </motion.span>
           </h1>
           <motion.p className="hero__lead" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5, duration: 0.8 }}>
@@ -111,7 +104,7 @@ export default function Home() {
                 Explorer les ressources <ArrowRight size={17} />
               </Magnetic>
             )}
-            <Magnetic as={MotionLink} to="/revisions?new=1" className="btn btn--lg">
+            <Magnetic as={MotionLink} to="/revisions" className="btn btn--lg">
               <CalendarClock size={17} /> Planifier
             </Magnetic>
           </motion.div>
@@ -128,7 +121,7 @@ export default function Home() {
       {/* ---------- STATISTIQUES ---------- */}
       <motion.section className="stats" variants={stagger} initial="hidden" whileInView="show" viewport={{ once: true, margin: '-40px' }}>
         <StatCard icon={Flame} label="Jours de série" value={stats.streak} foot="Continuez demain pour l'agrandir" tone="rose" />
-        <StatCard icon={Timer} label="Minutes de focus" value={stats.weekMinutes} foot={`Objectif : ${state.user.weeklyGoal} min / semaine`} />
+        <StatCard icon={Timer} label="Minutes de focus" value={stats.weekMinutes} foot={`Objectif : ${user.weeklyGoal} min / semaine`} />
         <StatCard icon={ListChecks} label="Tâches terminées" value={stats.tasksDone} total={stats.tasksTotal} foot={`${stats.tasksOpen} encore ouvertes`} />
         <StatCard icon={BookCheck} label="Ressources terminées" value={stats.completed} foot={`${stats.started} en cours d'apprentissage`} tone="mint" />
       </motion.section>
@@ -165,22 +158,24 @@ export default function Home() {
               <span className="eyebrow">Focus · 7 derniers jours</span>
               <span className="mono muted">{stats.weekMinutes} min</span>
             </div>
-            <div className="week__bars" ref={weekRef}>
+            {/* Les barres poussent quand le graphique devient visible (whileInView) */}
+            <motion.div className="week__bars" initial="hidden" whileInView="show" viewport={{ once: true, margin: '-40px' }}>
               {stats.week.map((d, i) => (
                 <div key={d.key} className={`week__col ${d.key === today ? 'is-today' : ''}`} title={`${d.minutes} min`}>
                   <span className="week__val mono">{d.minutes || ''}</span>
                   <div className="week__track">
                     <motion.span
                       className="week__bar"
-                      initial={{ scaleY: 0 }}
-                      animate={{ scaleY: weekInView ? d.minutes / maxDay : 0 }}
-                      transition={{ delay: 0.1 + i * 0.06, duration: 0.9, ease: EASE }}
+                      variants={{
+                        hidden: { scaleY: 0 },
+                        show: { scaleY: d.minutes / maxDay, transition: { delay: 0.1 + i * 0.06, duration: 0.9, ease: EASE } },
+                      }}
                     />
                   </div>
                   <span className="week__day mono">{d.label}</span>
                 </div>
               ))}
-            </div>
+            </motion.div>
           </div>
         </Reveal>
 
@@ -194,7 +189,7 @@ export default function Home() {
               <Sparkles size={12} /> Pomodoro
             </span>
           </div>
-          <FocusTimer autoStart={autoFocus} />
+          <FocusTimer onLogFocus={onLogFocus} notify={notify} />
         </Reveal>
       </div>
 
@@ -219,7 +214,7 @@ export default function Home() {
           <div className="rgrid rgrid--3">
             {recommended.map((r, i) => (
               <Reveal key={r.id} delay={i * 0.08}>
-                <ResourceCard resource={r} progress={state.progress[r.id] ?? 0} isFavorite={isFavorite(r.id)} onToggleFavorite={toggleFavorite} />
+                <ResourceCard resource={r} progress={progress[r.id] ?? 0} isFavorite={isFavorite(r.id)} onToggleFavorite={onToggleFavorite} />
               </Reveal>
             ))}
           </div>
@@ -241,7 +236,7 @@ export default function Home() {
           {upcoming.length ? (
             <ul className="tasks">
               {upcoming.map((t) => (
-                <TaskItem key={t.id} task={t} compact onToggle={(id) => dispatch({ type: 'task/toggle', id })} />
+                <TaskItem key={t.id} task={t} compact onToggle={onToggleTask} />
               ))}
             </ul>
           ) : (
@@ -257,7 +252,7 @@ export default function Home() {
             </div>
           </div>
           <ol className="timeline">
-            {state.activity.slice(0, 6).map((a, i) => {
+            {activity.slice(0, 6).map((a, i) => {
               const Icon = ACTIVITY_ICON[a.type] ?? Sparkles
               return (
                 <motion.li
@@ -278,7 +273,7 @@ export default function Home() {
                 </motion.li>
               )
             })}
-            {state.activity.length === 0 && <p className="muted">Votre activité apparaîtra ici.</p>}
+            {activity.length === 0 && <p className="muted">Votre activité apparaîtra ici.</p>}
           </ol>
         </Reveal>
       </div>

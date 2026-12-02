@@ -2897,3 +2897,9 @@
     font-size: var(--fs-sm);
   }
 }
+
+/* Assistant : texte brut de l'IA, retours à la ligne conservés */
+.bubble__text {
+  margin: 0;
+  white-space: pre-wrap;
+}

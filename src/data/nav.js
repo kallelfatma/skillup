@@ -1,6 +1,6 @@
 import { CalendarCheck2, Heart, LayoutDashboard, Library, Sparkles } from 'lucide-react'
 
-// Les cinq pages de l'application (utilisé par la sidebar, la barre mobile et la palette).
+// Les cinq pages de l'application (utilisé par la sidebar, la barre mobile et la topbar).
 export const NAV = [
   { to: '/', label: 'Accueil', short: 'Accueil', icon: LayoutDashboard, title: 'Tableau de bord', index: '01' },
   { to: '/ressources', label: 'Ressources', short: 'Ressources', icon: Library, title: 'Ressources', index: '02' },

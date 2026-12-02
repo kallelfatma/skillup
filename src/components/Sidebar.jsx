@@ -1,23 +1,13 @@
 // Rail de navigation vitré (bureau / tablette) + barre d'onglets (mobile).
+// La page active est mise en valeur grâce à NavLink (isActive).
 import { NavLink } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { NAV } from '../data/nav.js'
-import { useStore } from '../context/StoreContext.jsx'
 import Logo, { LogoMark } from './Logo.jsx'
 import { ProgressRing } from './Motion.jsx'
 
-function useBadges() {
-  const { state, stats } = useStore()
-  return {
-    '/favoris': state.favorites.length,
-    '/revisions': stats.overdue + stats.dueToday,
-  }
-}
-
-export function Sidebar() {
-  const { state, stats } = useStore()
-  const badges = useBadges()
-
+// badges : { '/favoris': nombre, '/revisions': nombre } — reçu du Layout
+export function Sidebar({ badges, stats, user }) {
   return (
     <aside className="sidebar" aria-label="Navigation principale">
       <NavLink to="/" className="sidebar__brand" aria-label="SkillUp — accueil">
@@ -60,7 +50,7 @@ export function Sidebar() {
         <div className="sidebar__goal-text">
           <span className="eyebrow">Objectif hebdo</span>
           <strong>
-            {stats.weekMinutes} / {state.user.weeklyGoal} min
+            {stats.weekMinutes} / {user.weeklyGoal} min
           </strong>
         </div>
       </div>
@@ -68,8 +58,7 @@ export function Sidebar() {
   )
 }
 
-export function MobileNav() {
-  const badges = useBadges()
+export function MobileNav({ badges }) {
   return (
     <nav className="mobile-nav" aria-label="Navigation mobile">
       {NAV.map(({ to, short, icon: Icon }) => (

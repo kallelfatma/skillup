@@ -1,12 +1,10 @@
 // Page 3 — Favoris : collection personnelle, collections, notes,
 // réorganisation par glisser-déposer (ou flèches), suppression avec annulation.
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, Reorder, motion, useDragControls } from 'framer-motion'
 import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Heart, Library, NotebookPen, Trash2 } from 'lucide-react'
 import { getCategory, getOpenLibraryUrl } from '../services/openLibraryApi.js'
-import { useStore } from '../context/StoreContext.jsx'
-import { useToast } from '../context/ToastContext.jsx'
 import PageHeader from '../components/PageHeader.jsx'
 import { Cover } from '../components/ResourceCard.jsx'
 import { Counter, MotionLink, Magnetic } from '../components/Motion.jsx'
@@ -21,43 +19,34 @@ const SORTS = {
   progress: 'Progression',
 }
 
-export default function Favorites() {
-  const { state, dispatch, getResource } = useStore()
-  const toast = useToast()
+// Props reçues de App.jsx :
+//   favorites, library, progress : données
+//   onRemove(fav), onUpdate(id, changements), onReorder(nouvelleListe) : actions
+export default function Favorites({ favorites: allFavorites, library, progress, onRemove, onUpdate, onReorder }) {
   const navigate = useNavigate()
   const open = (id) => navigate(`/ressources/${id}`)
   const [tab, setTab] = useState('all')
   const [sort, setSort] = useState('manual')
 
-  const favorites = state.favorites.filter((f) => getResource(f.id))
+  // On garde seulement les favoris dont on connaît le livre
+  const favorites = allFavorites.filter((f) => library[f.id])
   const canReorder = tab === 'all' && sort === 'manual'
 
-  const list = useMemo(() => {
-    let l = tab === 'all' ? favorites : favorites.filter((f) => f.collection === tab)
-    if (sort === 'recent') l = [...l].sort((a, b) => b.addedAt.localeCompare(a.addedAt))
-    if (sort === 'title') l = [...l].sort((a, b) => getResource(a.id).title.localeCompare(getResource(b.id).title, 'fr'))
-    if (sort === 'progress') l = [...l].sort((a, b) => (state.progress[b.id] ?? 0) - (state.progress[a.id] ?? 0))
-    return l
-  }, [favorites, tab, sort, state.progress, getResource])
+  // Liste affichée : filtrée par collection puis triée (sur une copie)
+  let list = tab === 'all' ? favorites : favorites.filter((f) => f.collection === tab)
+  if (sort === 'recent') list = [...list].sort((a, b) => b.addedAt.localeCompare(a.addedAt))
+  if (sort === 'title') list = [...list].sort((a, b) => library[a.id].title.localeCompare(library[b.id].title, 'fr'))
+  if (sort === 'progress') list = [...list].sort((a, b) => (progress[b.id] ?? 0) - (progress[a.id] ?? 0))
 
-  const finished = favorites.filter((f) => (state.progress[f.id] ?? 0) >= 100).length
-  const avg = favorites.length ? Math.round(favorites.reduce((a, f) => a + (state.progress[f.id] ?? 0), 0) / favorites.length) : 0
-
-  const remove = (fav) => {
-    const index = state.favorites.findIndex((f) => f.id === fav.id)
-    dispatch({ type: 'fav/toggle', resource: getResource(fav.id) })
-    toast(`« ${getResource(fav.id).title} » retiré`, {
-      action: { label: 'Annuler', onClick: () => dispatch({ type: 'fav/restore', item: fav, index }) },
-    })
-  }
+  const finished = favorites.filter((f) => (progress[f.id] ?? 0) >= 100).length
+  const avg = favorites.length ? Math.round(favorites.reduce((a, f) => a + (progress[f.id] ?? 0), 0) / favorites.length) : 0
 
   // Échange immuable de deux éléments voisins (aucune mutation du tableau existant)
   const move = (id, dir) => {
-    const list = state.favorites
-    const i = list.findIndex((f) => f.id === id)
+    const i = allFavorites.findIndex((f) => f.id === id)
     const j = i + dir
-    if (j < 0 || j >= list.length) return
-    dispatch({ type: 'fav/reorder', list: list.map((f, k) => (k === i ? list[j] : k === j ? list[i] : f)) })
+    if (j < 0 || j >= allFavorites.length) return
+    onReorder(allFavorites.map((f, k) => (k === i ? allFavorites[j] : k === j ? allFavorites[i] : f)))
   }
 
   return (
@@ -133,10 +122,10 @@ export default function Favorites() {
               <p>Aucune ressource dans « {tab} ». Changez la collection d'un favori depuis l'onglet « Toutes ».</p>
             </div>
           ) : canReorder ? (
-            <Reorder.Group axis="y" values={state.favorites} onReorder={(l) => dispatch({ type: 'fav/reorder', list: l })} className="fav-list">
+            <Reorder.Group axis="y" values={allFavorites} onReorder={onReorder} className="fav-list">
               <AnimatePresence initial={false}>
-                {state.favorites.map((fav, i) => (
-                  <FavoriteRow key={fav.id} fav={fav} resource={getResource(fav.id)} progress={state.progress[fav.id] ?? 0} index={i} total={state.favorites.length} reorderable onOpen={open} onRemove={remove} onMove={move} />
+                {allFavorites.map((fav, i) => (
+                  <FavoriteRow key={fav.id} fav={fav} resource={library[fav.id]} progress={progress[fav.id] ?? 0} index={i} total={allFavorites.length} reorderable onOpen={open} onRemove={onRemove} onUpdate={onUpdate} onMove={move} />
                 ))}
               </AnimatePresence>
             </Reorder.Group>
@@ -144,7 +133,7 @@ export default function Favorites() {
             <motion.ul layout className="fav-list">
               <AnimatePresence initial={false}>
                 {list.map((fav, i) => (
-                  <FavoriteRow key={fav.id} fav={fav} resource={getResource(fav.id)} progress={state.progress[fav.id] ?? 0} index={i} total={list.length} onOpen={open} onRemove={remove} />
+                  <FavoriteRow key={fav.id} fav={fav} resource={library[fav.id]} progress={progress[fav.id] ?? 0} index={i} total={list.length} onOpen={open} onRemove={onRemove} onUpdate={onUpdate} />
                 ))}
               </AnimatePresence>
             </motion.ul>
@@ -157,8 +146,7 @@ export default function Favorites() {
 }
 
 // Une ligne de favori : les données (fav, resource, progress) et les actions arrivent par props
-function FavoriteRow({ fav, resource: r, progress, index, total, reorderable = false, onOpen, onRemove, onMove }) {
-  const { dispatch } = useStore()
+function FavoriteRow({ fav, resource: r, progress, index, total, reorderable = false, onOpen, onRemove, onUpdate, onMove }) {
   const controls = useDragControls()
   const [note, setNote] = useState(fav.note)
   const [editing, setEditing] = useState(false)
@@ -220,7 +208,7 @@ function FavoriteRow({ fav, resource: r, progress, index, total, reorderable = f
             placeholder="Votre note personnelle…"
             onChange={(e) => setNote(e.target.value)}
             onBlur={() => {
-              dispatch({ type: 'fav/update', id: fav.id, patch: { note: note.trim() } })
+              onUpdate(fav.id, { note: note.trim() })
               setEditing(false)
             }}
             onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}
@@ -240,7 +228,7 @@ function FavoriteRow({ fav, resource: r, progress, index, total, reorderable = f
               role="radio"
               aria-checked={fav.collection === c}
               className={`seg__btn ${fav.collection === c ? 'is-active' : ''}`}
-              onClick={() => dispatch({ type: 'fav/update', id: fav.id, patch: { collection: c } })}
+              onClick={() => onUpdate(fav.id, { collection: c })}
             >
               {fav.collection === c && <motion.span layoutId={`seg-${fav.id}`} className="seg__bg" />}
               <span>{c}</span>

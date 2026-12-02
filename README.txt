@@ -44,9 +44,8 @@ c) Si le serveur était déjà lancé, l'arrêter (Ctrl+C) puis le relancer
    pour que la nouvelle clé soit prise en compte.
 
 Remarque : .env.local n'est pas inclus dans l'archive (il contient une clé secrète).
-Sans clé, la page Assistant IA affiche un message d'erreur explicite ; un bouton
-"Répondre en mode hors ligne" permet alors d'obtenir une réponse d'un petit moteur
-local (règles + base de connaissances), clairement signalé comme tel.
+Sans clé, la page Assistant IA affiche un message d'erreur explicite
+(avec un bouton "Réessayer").
 
 
 4. Lancer le projet
@@ -74,32 +73,36 @@ Autres commandes : npm run build (version de production), npm run lint (oxlint).
 - /assistant         Assistant IA en Questions / Réponses (Gemini ou Groq)
 - toute autre URL    Page introuvable (404)
 
-Raccourci : Ctrl + K ouvre une recherche rapide (pages, actions, favoris).
-
 
 6. Données enregistrées (localStorage)
 --------------------------------------
 Il n'y a pas de serveur : toutes les données sont sauvegardées dans le localStorage
-du navigateur, sous la clé "skillup:v2", et sont conservées après un rafraîchissement
-ou la fermeture de l'onglet : thème, profil, favoris, copie locale des livres utilisés
-(library), progression de lecture, tâches, sessions focus, activité, conversation.
+du navigateur et sont conservées après un rafraîchissement ou la fermeture de l'onglet.
+Chaque donnée a sa propre clé : skillup-theme, skillup-user, skillup-favorites,
+skillup-library (copie locale des livres utilisés), skillup-progress, skillup-tasks,
+skillup-focus, skillup-activity, skillup-chat.
 Au premier lancement, des données de démonstration sont chargées ; le menu profil
 (bouton rond en haut à droite) permet de les réinitialiser.
 
 
 7. Organisation du code
 -----------------------
+src/App.jsx      composant racine : toutes les données (useState), leur sauvegarde dans
+                 le localStorage (useEffect) et les routes. Les données et les fonctions
+                 de modification sont transmises aux pages par les props.
+src/layouts      MainLayout : Sidebar + Topbar communs, la page de la route active
+                 s'affiche au centre (routes enfants)
+src/components   composants
+                 réutilisables (ResourceCard, Tasks, Feedback, Toasts, ...) et
+                 animations (Motion, ParticleField, HoloOrb, BootLoader)
 src/pages        une page par route (Home, Resources, ResourceDetails, Favorites,
                  Revisions, Assistant, NotFound)
-src/components   composants réutilisables (ResourceCard, Tasks, Feedback, Sidebar, ...)
-src/services     openLibraryApi.js (fetch Open Library), aiService.js (appel IA),
-                 offlineAssistant.js (mode hors ligne de l'assistant)
-src/hooks        useFavorites (ajout / retrait des favoris avec « Annuler »)
-src/context      StoreContext (état global + localStorage), ToastContext (notifications)
-src/utils        fonctions de dates
+src/services     openLibraryApi.js (fetch Open Library), aiService.js (appel IA)
+src/data         nav.js (liens du menu), demo.js (données de démonstration)
+src/utils        fonctions de dates, statistiques, identifiants
 src/styles       fichiers CSS (tokens, base, components, layout, pages)
 
 
 8. Contenu de l'archive à rendre
 --------------------------------
-Exclure du .zip : node_modules, dist, .env.local et le dossier _ancienne-version.
+Exclure du .zip : node_modules, dist, .env.local, .claude et SOUTENANCE_FATMA.md.

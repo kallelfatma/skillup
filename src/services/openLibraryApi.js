@@ -52,9 +52,8 @@ function toResource(doc, categoryId) {
  * Recherche de livres par mot-clé et/ou catégorie.
  * @param {string} query   mot-clé saisi (peut être vide)
  * @param {string} categoryId  id de CATEGORIES ou '' pour toutes
- * @param {AbortSignal} [signal] pour annuler la requête si l'utilisateur retape
  */
-export async function searchBooks(query, categoryId, signal) {
+export async function searchBooks(query, categoryId) {
   const params = new URLSearchParams({
     fields: 'key,title,author_name,cover_i,first_publish_year,edition_count,number_of_pages_median',
     limit: '24',
@@ -65,15 +64,15 @@ export async function searchBooks(query, categoryId, signal) {
   if (category) params.set('subject', category.subject)
   if (!q && !category) params.set('q', DEFAULT_QUERY)
 
-  const response = await fetch(`${BASE_URL}/search.json?${params}`, { signal })
+  const response = await fetch(`${BASE_URL}/search.json?${params}`)
   if (!response.ok) throw new Error(`Le serveur Open Library a répondu avec une erreur (${response.status}).`)
   const data = await response.json()
   return data.docs.filter((doc) => doc.key && doc.title).map((doc) => toResource(doc, category?.id))
 }
 
 /** Détails complets d'une œuvre : description, sujets, auteurs, couverture. */
-export async function getBookDetails(id, signal) {
-  const response = await fetch(`${BASE_URL}/works/${encodeURIComponent(id)}.json`, { signal })
+export async function getBookDetails(id) {
+  const response = await fetch(`${BASE_URL}/works/${encodeURIComponent(id)}.json`)
   if (response.status === 404) throw new Error('Cette ressource est introuvable sur Open Library.')
   if (!response.ok) throw new Error(`Le serveur Open Library a répondu avec une erreur (${response.status}).`)
   const work = await response.json()
@@ -83,7 +82,7 @@ export async function getBookDetails(id, signal) {
   const names = await Promise.all(
     authorKeys.map(async (key) => {
       try {
-        const r = await fetch(`${BASE_URL}${key}.json`, { signal })
+        const r = await fetch(`${BASE_URL}${key}.json`)
         return r.ok ? (await r.json()).name : null
       } catch {
         return null
