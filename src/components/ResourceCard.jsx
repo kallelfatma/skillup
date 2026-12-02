@@ -44,7 +44,7 @@ export function Cover({ resource, large = false }) {
 }
 
 /** Bouton cœur : contrôlé par le parent (active + onToggle). */
-export function FavoriteButton({ active, onToggle, size = 'md' }) {
+function FavoriteButton({ active, onToggle, size = 'md' }) {
   return (
     <motion.button
       type="button"

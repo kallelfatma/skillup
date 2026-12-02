@@ -6,14 +6,14 @@ import { relativeDue, todayKey } from '../utils/date.js'
 import { uid } from '../context/StoreContext.jsx'
 import Portal from './Portal.jsx'
 
-export const PRIORITIES = {
+const PRIORITIES = {
   high: 'Haute',
   medium: 'Moyenne',
   low: 'Basse',
 }
 
 /** Case à cocher dont la coche se dessine + petite explosion de particules. */
-export function CheckBox({ checked, onChange, label }) {
+function CheckBox({ checked, onChange, label }) {
   return (
     <motion.button
       className={`check ${checked ? 'is-checked' : ''}`}

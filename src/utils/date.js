@@ -5,7 +5,7 @@ export const pad = (n) => String(n).padStart(2, '0')
 
 export const toKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
-export const fromKey = (key) => {
+const fromKey = (key) => {
   const [y, m, d] = key.split('-').map(Number)
   return new Date(y, m - 1, d)
 }
@@ -19,7 +19,7 @@ export const addDays = (date, n) => {
 }
 
 /** Nombre de jours entre aujourd'hui et la date (négatif = en retard). */
-export const daysUntil = (key) => {
+const daysUntil = (key) => {
   const t = fromKey(todayKey())
   return Math.round((fromKey(key) - t) / 86400000)
 }
